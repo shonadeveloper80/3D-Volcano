@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VULCAN — Volcanic Eruption Explorer</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Barlow:wght@300;400;500;600&family=Barlow+Condensed:wght@300;400;600;700&family=Share+Tech+Mono&display=swap');
+
+:root {
+  --bg:#04020a;
+  --lava:#ff4400;
+  --magma:#ff8800;
+  --ember:#ffcc44;
+  --crust:#1a0e08;
+  --rock:#2a1810;
+  --ash:#8a7a6a;
+  --sulfur:#ccbb00;
+  --ice:#aaddff;
+  --text:#f5e8d0;
+  --muted:rgba(245,220,180,0.4);
+  --neon:rgba(255,120,30,0.85);
+}
+
+*{margin:0;padding:0;box-sizing:border-box;}
+html,body{width:100%;height:100%;overflow:hidden;}
+
+body{
+  background:var(--bg);
+  font-family:'Barlow',sans-serif;
+  color:var(--text);
+  cursor:crosshair;
+}
+
+body::before{
+  content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(ellipse 70% 60% at 50% 100%,rgba(200,60,0,0.15) 0%,transparent 65%),
+    radial-gradient(ellipse 40% 30% at 20% 50%,rgba(120,40,0,0.08) 0%,transparent 55%),
+    radial-gradient(ellipse 50% 40% at 80% 60%,rgba(80,20,0,0.06) 0%,transparent 60%);
+}
+
+canvas{position:fixed;inset:0;display:block;}
+#base{z-index:1;}
+#particles{z-index:2;pointer-events:none;}
+#overlay{z-index:3;pointer-events:none;}
+
+/* ── HUD ── */
+#hud{
+  position:fixed;top:0;left:0;right:0;z-index:60;
+  display:flex;align-items:flex-start;justify-content:space-between;
+  padding:18px 32px;
+  background:linear-gradient(to bottom,rgba(4,2,10,0.92),transparent);
+  pointer-events:none;
+}
+.brand{font-family:'Bebas Neue',sans-serif;font-size:32px;letter-spacing:0.18em;
+  color:var(--lava);text-shadow:0 0 25px rgba(255,68,0,0.7),0 0 55px rgba(255,68,0,0.3);}
+.brand-sub{font-family:'Share Tech Mono',monospace;font-size:9px;letter-spacing:0.3em;
+  color:rgba(255,120,30,0.4);margin-top:4px;text-transform:uppercase;}
+.hud-r{text-align:right;font-family:'Share Tech Mono',monospace;font-size:10px;
+  letter-spacing:0.14em;color:var(--muted);line-height:2.2;}
+.hud-r b{text-shadow:0 0 8px currentColor;}
+.hud-r .mag{color:#ff6622;}
+.hud-r .pres{color:#ffcc44;}
+.hud-r .temp{color:#ff4400;}
+
+/* ── PRESSURE GAUGE ── */
+#pressure-wrap{
+  position:fixed;top:50%;left:28px;transform:translateY(-50%);
+  z-index:60;pointer-events:none;
+}
+.gauge-label{font-family:'Share Tech Mono',monospace;font-size:8px;
+  letter-spacing:0.25em;text-transform:uppercase;color:var(--muted);
+  text-align:center;margin-bottom:6px;}
+.gauge-track{width:8px;height:160px;background:rgba(255,255,255,0.06);
+  border-radius:4px;border:1px solid rgba(255,100,0,0.15);
+  position:relative;overflow:hidden;margin:0 auto;}
+.gauge-fill{position:absolute;bottom:0;left:0;right:0;border-radius:4px;
+  transition:height 0.3s;
+  background:linear-gradient(to top,#ff2200,#ff8800,#ffcc44);}
+.gauge-fill::after{content:'';position:absolute;top:0;left:0;right:0;height:4px;
+  background:rgba(255,255,255,0.6);border-radius:2px;
+  box-shadow:0 0 10px #ffcc44;}
+.gauge-val{font-family:'Share Tech Mono',monospace;font-size:9px;
+  color:var(--ember);text-align:center;margin-top:5px;
+  text-shadow:0 0 8px var(--ember);}
+
+/* ── LEGEND ── */
+#legend{
+  position:fixed;right:20px;top:50%;transform:translateY(-50%);
+  z-index:60;display:flex;flex-direction:column;gap:6px;
+}
+.leg{display:flex;align-items:center;gap:10px;cursor:pointer;
+  padding:8px 13px;border-radius:9px;
+  border:1px solid rgba(255,255,255,0.05);
+  background:rgba(4,2,10,0.78);backdrop-filter:blur(10px);
+  transition:all 0.22s cubic-bezier(.4,0,.2,1);min-width:168px;
+  justify-content:flex-end;flex-direction:row-reverse;}
+.leg:hover,.leg.active{border-color:var(--lc);background:rgba(4,2,10,0.95);
+  box-shadow:0 0 16px rgba(0,0,0,0.5),0 0 0 1px var(--lc) inset;
+  transform:translateX(-5px);}
+.leg.dimmed{opacity:0.25;}
+.ldot{width:9px;height:9px;border-radius:50%;background:var(--lc);
+  box-shadow:0 0 7px var(--lc),0 0 16px var(--lc);flex-shrink:0;}
+.lname{font-size:12px;font-weight:600;letter-spacing:0.06em;
+  color:var(--lc);text-shadow:0 0 9px var(--lc);text-align:right;}
+.lsub{font-family:'Share Tech Mono',monospace;font-size:8px;color:var(--muted);
+  margin-top:1px;text-align:right;}
+
+/* ── INFO PANEL ── */
+#info-panel{
+  position:fixed;left:22px;top:50%;
+  transform:translateY(-50%) translateX(-24px);
+  z-index:60;width:295px;
+  background:rgba(5,2,12,0.95);
+  border:1px solid rgba(255,100,0,0.15);
+  border-radius:16px;padding:22px;backdrop-filter:blur(20px);
+  box-shadow:0 0 60px rgba(0,0,0,0.8),0 0 25px rgba(255,80,0,0.05);
+  opacity:0;pointer-events:none;
+  transition:opacity 0.3s,transform 0.32s cubic-bezier(.4,0,.2,1);}
+#info-panel.show{opacity:1;pointer-events:auto;transform:translateY(-50%) translateX(0);}
+.p-chip{font-family:'Share Tech Mono',monospace;font-size:9px;letter-spacing:0.28em;
+  text-transform:uppercase;padding:3px 9px;border-radius:20px;
+  display:inline-block;margin-bottom:10px;border:1px solid currentColor;
+  background:rgba(255,255,255,0.03);}
+.p-name{font-family:'Bebas Neue',sans-serif;font-size:24px;letter-spacing:0.08em;
+  line-height:1;margin-bottom:3px;text-transform:uppercase;}
+.p-sub{font-family:'Share Tech Mono',monospace;font-style:italic;
+  font-size:10px;color:var(--muted);margin-bottom:14px;}
+.p-rule{height:1px;margin-bottom:14px;opacity:0.25;
+  background:linear-gradient(to right,currentColor,transparent);}
+.p-desc{font-size:13px;line-height:1.76;
+  color:rgba(240,220,190,0.8);margin-bottom:16px;}
+.p-stats{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:14px;}
+.sbox{background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.06);
+  border-radius:8px;padding:8px 10px;}
+.sval{font-family:'Share Tech Mono',monospace;font-size:13px;font-weight:500;}
+.skey{font-size:8px;color:var(--muted);letter-spacing:0.13em;text-transform:uppercase;margin-top:2px;}
+.p-fact{background:rgba(255,80,0,0.07);border:1px solid rgba(255,80,0,0.18);
+  border-radius:8px;padding:10px 12px;font-style:italic;font-size:12px;
+  color:rgba(255,200,140,0.78);line-height:1.65;}
+.cx{position:absolute;top:12px;right:12px;width:24px;height:24px;border-radius:50%;
+  background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);
+  color:var(--muted);cursor:pointer;font-size:11px;
+  display:flex;align-items:center;justify-content:center;transition:all 0.2s;pointer-events:auto;}
+.cx:hover{background:rgba(255,80,0,0.12);color:var(--lava);}
+
+/* ── CONTROLS ── */
+#ctrl{
+  position:fixed;bottom:20px;left:50%;transform:translateX(-50%);
+  z-index:60;display:flex;align-items:center;gap:12px;
+  background:rgba(4,2,12,0.88);border:1px solid rgba(255,100,0,0.15);
+  padding:11px 22px;border-radius:50px;backdrop-filter:blur(14px);
+  box-shadow:0 0 40px rgba(0,0,0,0.6);}
+.clbl{font-family:'Share Tech Mono',monospace;font-size:9px;
+  letter-spacing:0.22em;text-transform:uppercase;color:rgba(255,120,30,0.4);}
+.cbtn{background:none;border:1px solid rgba(255,100,0,0.28);color:var(--lava);
+  font-family:'Barlow Condensed',sans-serif;font-weight:600;font-size:11px;
+  letter-spacing:0.18em;text-transform:uppercase;
+  padding:6px 16px;border-radius:20px;cursor:pointer;transition:all 0.2s;}
+.cbtn:hover{background:rgba(255,80,0,0.1);box-shadow:0 0 14px rgba(255,80,0,0.2);}
+.cbtn.on{background:rgba(255,80,0,0.12);border-color:var(--lava);
+  box-shadow:0 0 18px rgba(255,80,0,0.22);}
+.cbtn.erupt{border-color:#ff6600;color:#ff8800;font-size:12px;
+  animation:eruptPulse 2s ease-in-out infinite;}
+@keyframes eruptPulse{0%,100%{box-shadow:0 0 10px rgba(255,100,0,0.2);}
+  50%{box-shadow:0 0 25px rgba(255,100,0,0.5);}}
+.cbtn.erupt:hover{animation:none;background:rgba(255,80,0,0.18);}
+
+/* ── TOOLTIP ── */
+#tip{position:fixed;z-index:200;background:rgba(4,2,12,0.94);
+  border:1px solid rgba(255,100,0,0.22);border-radius:7px;padding:5px 12px;
+  font-family:'Share Tech Mono',monospace;font-size:10px;letter-spacing:0.1em;
+  pointer-events:none;opacity:0;transition:opacity 0.15s;
+  backdrop-filter:blur(8px);white-space:nowrap;}
+#tip.show{opacity:1;}
+
+/* ── ERUPTION FLASH ── */
+#flash{position:fixed;inset:0;z-index:55;pointer-events:none;
+  background:rgba(255,200,50,0);transition:background 0.1s;}
+#flash.pop{background:rgba(255,200,50,0.08);}
+
+/* Seismic bar */
+#seismic{
+  position:fixed;bottom:72px;left:50%;transform:translateX(-50%);
+  z-index:60;width:280px;height:28px;pointer-events:none;
+  opacity:0;transition:opacity 0.4s;
+}
+#seismic.show{opacity:1;}
+.seis-label{font-family:'Share Tech Mono',monospace;font-size:8px;
+  letter-spacing:0.25em;text-transform:uppercase;color:rgba(255,200,60,0.5);
+  text-align:center;margin-bottom:3px;}
+#seismic-canvas{width:280px;height:18px;}
+</style>
+</head>
+<body>
+
+<canvas id="base"></canvas>
+<canvas id="particles"></canvas>
+<canvas id="overlay"></canvas>
+
+<!-- Flash overlay -->
+<div id="flash"></div>
+
+<!-- HUD -->
+<div id="hud">
+  <div>
+    <div class="brand">VULCAN</div>
+    <div class="brand-sub">Stratovolcano Cross-Section · Click to explore</div>
+  </div>
+  <div class="hud-r">
+    Magma temp: <b class="temp" id="h-temp">1,200 °C</b><br>
+    Chamber pressure: <b class="pres" id="h-pres">Normal</b><br>
+    Eruption stage: <b class="mag" id="h-stage">Dormant</b>
+  </div>
+</div>
+
+<!-- Pressure gauge -->
+<div id="pressure-wrap">
+  <div class="gauge-label">Pressure</div>
+  <div class="gauge-track"><div class="gauge-fill" id="gauge-fill" style="height:15%"></div></div>
+  <div class="gauge-val" id="gauge-val">1.0×</div>
+</div>
+
+<!-- Legend -->
+<div id="legend">
+  <div class="leg" data-part="magma-chamber" style="--lc:#ff6600"><div class="ldot"></div><div><div class="lname">Magma Chamber</div><div class="lsub">Molten rock reservoir</div></div></div>
+  <div class="leg" data-part="conduit"        style="--lc:#ff8822"><div class="ldot"></div><div><div class="lname">Volcanic Conduit</div><div class="lsub">Magma transport pipe</div></div></div>
+  <div class="leg" data-part="sill"           style="--lc:#ffaa44"><div class="ldot"></div><div><div class="lname">Sills & Dykes</div><div class="lsub">Lateral magma intrusions</div></div></div>
+  <div class="leg" data-part="crater"         style="--lc:#ff3300"><div class="ldot"></div><div><div class="lname">Crater / Vent</div><div class="lsub">Summit eruption opening</div></div></div>
+  <div class="leg" data-part="lava"           style="--lc:#ff5500"><div class="ldot"></div><div><div class="lname">Lava Flow</div><div class="lsub">Extruded molten rock</div></div></div>
+  <div class="leg" data-part="pyroclastic"    style="--lc:#cc8844"><div class="ldot"></div><div><div class="lname">Pyroclastic Flow</div><div class="lsub">Hot gas + rock avalanche</div></div></div>
+  <div class="leg" data-part="ash-cloud"      style="--lc:#b8a898"><div class="ldot"></div><div><div class="lname">Ash Plume</div><div class="lsub">Ejecta cloud column</div></div></div>
+  <div class="leg" data-part="layers"         style="--lc:#886644"><div class="ldot"></div><div><div class="lname">Geologic Layers</div><div class="lsub">Stratigraphy & bedrock</div></div></div>
+  <div class="leg" data-part="water-table"    style="--lc:#4488cc"><div class="ldot"></div><div><div class="lname">Water Table</div><div class="lsub">Groundwater zone</div></div></div>
+</div>
+
+<!-- Info Panel -->
+<div id="info-panel">
+  <button class="cx" id="cx">✕</button>
+  <div class="p-chip" id="pc"></div>
+  <div class="p-name" id="pn"></div>
+  <div class="p-sub"  id="ps2"></div>
+  <div class="p-rule" id="pr"></div>
+  <div class="p-desc" id="pd"></div>
+  <div class="p-stats" id="pst"></div>
+  <div class="p-fact"  id="pf"></div>
+</div>
+
+<!-- Controls -->
+<div id="ctrl">
+  <button class="cbtn erupt" id="b-erupt">🌋 Erupt!</button>
+  <button class="cbtn on" id="b-magma">Magma Flow</button>
+  <button class="cbtn on" id="b-quake">Seismic</button>
+  <span class="clbl">Intensity</span>
+  <input type="range" style="-webkit-appearance:none;width:90px;height:2px;background:linear-gradient(to right,#ff4400,#ffcc44);border-radius:2px;cursor:pointer;outline:none;" id="sl" min="0.2" max="3" step="0.05" value="1">
+  <span id="sv" style="font-family:'Share Tech Mono',monospace;font-size:11px;color:#ff8800;min-width:30px;">1.0×</span>
+</div>
+
+<!-- Seismic bar -->
+<div id="seismic">
+  <div class="seis-label">Seismograph</div>
+  <canvas id="seismic-canvas"></canvas>
+</div>
+
+<div id="tip"></div>
+
+<script>
+// ── PART DATA ──────────────────────────────────────────────────────
+const partData = {
+  'magma-chamber':{
+    name:'Magma Chamber', sub:'Magma reservoir · 2–50 km depth', chip:'MOLTEN RESERVOIR',
+    color:'#ff6600',
+    desc:'The magma chamber is a large underground pool of molten rock (magma) trapped beneath the Earth\'s crust. It is not a cavern of liquid — rather, it is a zone of partially molten rock with a crystal mush texture, where melt fractions range from 5% to 50%. Pressure from rising volatiles (steam, CO₂, SO₂) builds until it exceeds the strength of the overlying rock, triggering an eruption.',
+    stats:[{v:'2–50 km',k:'Depth range'},{v:'1,100–1,300°C',k:'Temperature'},{v:'100+ km³',k:'Volume (large)'},{v:'Decades–centuries',k:'Recharge time'}],
+    fact:'The Yellowstone magma chamber contains enough magma to fill the Grand Canyon 11 times. Its eruption would be 1,000× more powerful than Mount St. Helens.'
+  },
+  conduit:{
+    name:'Volcanic Conduit', sub:'Magma transport pipe · cylindrical', chip:'ERUPTIVE PATHWAY',
+    color:'#ff8822',
+    desc:'The volcanic conduit is the cylindrical channel through which magma ascends from the chamber to the surface. As magma rises, pressure drops, dissolved gases exsolve into bubbles that rapidly expand — driving the explosive violence of eruptions. The conduit walls are lined with solidified lava (the "plug") which must be blasted open for eruptions to occur.',
+    stats:[{v:'1–100 m',k:'Diameter'},{v:'0.1–50 m/s',k:'Ascent speed'},{v:'400–500°C',k:'Wall temperature'},{v:'Basaltic dike',k:'Wall rock'}],
+    fact:'Magma can ascend from a chamber 10 km deep to the surface in as little as 4 hours during a major eruption — accelerating as bubbles form and expand.'
+  },
+  sill:{
+    name:'Sills & Dykes', sub:'Lateral magma intrusions', chip:'IGNEOUS INTRUSION',
+    color:'#ffaa44',
+    desc:'Dykes are vertical or steeply inclined sheets of magma that cut across existing rock layers. Sills are horizontal sheets injected along bedding planes. When magma pressure in the chamber or conduit exceeds the tensile strength of surrounding rock, these fractures propagate outward, sometimes surfacing as fissure eruptions far from the main vent. The Scottish island of Skye is riddled with ancient dykes from extinct volcanoes.',
+    stats:[{v:'Cm to km',k:'Thickness range'},{v:'Vertical (dykes)',k:'Orientation'},{v:'Horizontal (sills)',k:'Orientation'},{v:'Gabbro/dolerite',k:'Solidified rock'}],
+    fact:'The Great Whin Sill in northern England, which Hadrian\'s Wall was built along, is a ~295 million-year-old solidified magma sill — proof that intrusions last longer than the volcanoes that made them.'
+  },
+  crater:{
+    name:'Crater & Summit Vent', sub:'Eruption opening · caldera', chip:'VOLCANIC VENT',
+    color:'#ff3300',
+    desc:'The crater is the bowl-shaped depression at the volcano\'s summit, formed by collapse or explosive excavation during and after eruptions. The central vent is the direct opening to the conduit below. During eruptions, lava fountains, ash plumes, and ballistic ejecta (volcanic bombs) emerge here. After large eruptions empty the magma chamber, the entire summit can collapse inward, creating a caldera — such as Crater Lake in Oregon.',
+    stats:[{v:'100m–10km',k:'Crater diameter'},{v:'800–1,200°C',k:'Vent temperature'},{v:'Up to 40 km',k:'Ejecta height'},{v:'Caldera',k:'Collapse form'}],
+    fact:'The 1883 Krakatau eruption blasted a crater 272 metres deep and was heard 4,800 km away in Rodrigues Island — the loudest sound ever recorded in human history.'
+  },
+  lava:{
+    name:'Lava Flow', sub:'Extruded molten rock · effusive eruption', chip:'VOLCANIC EXTRUSION',
+    color:'#ff5500',
+    desc:'Lava flows are streams of molten rock that pour down the volcano\'s flanks during effusive eruptions. Basaltic lava can travel at 15–50 km/h when fresh, slowing as it cools and crusts over. Pahoehoe lava has a smooth ropy surface; \'a\'ā lava is clinkery and sharp. As flows cool, they form characteristic geological formations: columnar basalt forms when lava cools evenly and contracts into hexagonal columns.',
+    stats:[{v:'700–1,200°C',k:'Temperature'},{v:'Up to 60 km/h',k:'Flow speed'},{v:'Basalt/andesite',k:'Composition'},{v:'1–10 m/hr',k:'Cooling rate'}],
+    fact:'Hawaii\'s Kīlauea has been erupting nearly continuously since 1983, adding over 500 acres of new land to the Big Island — it literally builds new Earth in real time.'
+  },
+  pyroclastic:{
+    name:'Pyroclastic Flow', sub:'Hot gas & fragmental avalanche', chip:'DEADLIEST HAZARD',
+    color:'#cc8844',
+    desc:'Pyroclastic flows are the most deadly volcanic phenomenon — superheated avalanches of gas, ash, and rock fragments travelling at 100–700 km/h, with temperatures of 300–800°C. They hug the ground, following topography, and are impossible to outrun. The 79 AD eruption of Vesuvius killed the inhabitants of Pompeii and Herculaneum not by ash burial, but by pyroclastic surges — they died in milliseconds from thermal shock.',
+    stats:[{v:'300–800°C',k:'Temperature'},{v:'100–700 km/h',k:'Speed'},{v:'Up to 200 km',k:'Travel distance'},{v:'1980 St. Helens',k:'Famous event'}],
+    fact:'Pyroclastic flows can travel over water and even uphill — the 1902 Mount Pelée flow on Martinique killed 30,000 people in under 2 minutes, sparing only one prisoner in a thick stone cell.'
+  },
+  'ash-cloud':{
+    name:'Ash Plume', sub:'Volcanic ejecta column · tephra', chip:'ERUPTIVE COLUMN',
+    color:'#b8a898',
+    desc:'A volcanic ash plume is a column of fine tephra, gas, and aerosols thrust upward by the eruption\'s explosive force. The largest plumes can reach the stratosphere (25+ km altitude), where the fine particles and sulfur dioxide can circle the globe and trigger volcanic winter — cooling the entire planet by blocking sunlight. The 1815 Tambora eruption caused the "Year Without a Summer" of 1816, causing widespread crop failure across Europe and North America.',
+    stats:[{v:'Up to 45 km',k:'Column height'},{v:'1–100 µm',k:'Particle size'},{v:'Years',k:'Stratospheric stay'},{v:'-0.5°C global',k:'Cooling effect (large)'}],
+    fact:'The 1815 Tambora eruption injected so much sulfur into the stratosphere that global temperatures dropped by 0.4–0.7°C — causing widespread famine and the largest loss of life from a volcano in recorded history.'
+  },
+  layers:{
+    name:'Geologic Layers', sub:'Stratigraphy · Earth\'s crust', chip:'LITHOSPHERE',
+    color:'#886644',
+    desc:'Stratovolcanoes are built of alternating layers of hardened lava, pyroclastic material, and volcanic ash — each eruption adding a new layer. The surrounding geological strata record millions of years of Earth\'s history: metamorphic basement rocks, sedimentary formations, and previous volcanic deposits. The contact between layers (unconformities) can represent gaps of millions of years.',
+    stats:[{v:'Km to 100s km',k:'Layer extent'},{v:'Millions of years',k:'Record span'},{v:'Basalt/andesite',k:'Volcanic layers'},{v:'Limestone/shale',k:'Sedimentary layers'}],
+    fact:'By drilling into volcanic strata and measuring trapped magnetic minerals, geologists can read Earth\'s history of magnetic pole reversals — the most recent was 780,000 years ago.'
+  },
+  'water-table':{
+    name:'Water Table', sub:'Groundwater zone · phreatic interaction', chip:'HYDROLOGY',
+    color:'#4488cc',
+    desc:'The water table is the upper boundary of saturated groundwater in permeable rock. When magma intrudes near or into groundwater-saturated rock, the water flash-vaporises, creating phreatic (steam-driven) explosions — some of the most violent eruptions possible. These can occur with little warning even on "dormant" volcanoes. The 2019 Whakaari/White Island eruption in New Zealand was a phreatic event that killed 21 people.',
+    stats:[{v:'Varies widely',k:'Depth'},{v:'1,000°C+ contact',k:'Magma interaction'},{v:'Phreatic blast',k:'Explosion type'},{v:'1,600× volume',k:'Water-to-steam ratio'}],
+    fact:'One litre of liquid water flash-vaporised by magma expands to 1,600 litres of steam instantly — explaining how phreatic eruptions can excavate craters hundreds of metres wide in seconds.'
+  }
+};
+
+// ── CANVAS SETUP ───────────────────────────────────────────────────
+const bc=document.getElementById('base'),bx=bc.getContext('2d');
+const pc2=document.getElementById('particles'),px=pc2.getContext('2d');
+const oc=document.getElementById('overlay'),ox=oc.getContext('2d');
+let W,H;
+function resize(){
+  W=bc.width=pc2.width=oc.width=window.innerWidth;
+  H=bc.height=pc2.height=oc.height=window.innerHeight;
+}
+resize(); window.addEventListener('resize',resize);
+
+const sc=document.getElementById('seismic-canvas');
+sc.width=280;sc.height=18;
+const sx=sc.getContext('2d');
+
+// ── STATE ──────────────────────────────────────────────────────────
+let showMagma=true,showSeismic=true;
+let intensity=1.0;
+let pressure=0.15; // 0..1
+let erupting=false,eruptProgress=0;
+let eruptStage=0; // 0=dormant,1=buildup,2=erupting,3=climax,4=waning
+let activePart=null;
+let magmaParticles=[];
+let ashParticles=[];
+let lavaFlows=[];
+let pyroclasticFlows=[];
+let seismicData=new Float32Array(280);
+let hitZones=[];
+let time=0;
+
+// ── VOLCANO GEOMETRY (screen-relative) ────────────────────────────
+// All positions as fractions of W/H
+function V(){
+  const baseLine=H*0.72;
+  const peakX=W*0.5, peakY=H*0.14;
+  const slopeL=W*0.12, slopeR=W*0.88;
+  const chamberX=W*0.5, chamberY=H*0.84;
+  const chamberRx=W*0.18, chamberRy=H*0.08;
+  return{baseLine,peakX,peakY,slopeL,slopeR,chamberX,chamberY,chamberRx,chamberRy};
+}
+
+// ── DRAW SCENE ─────────────────────────────────────────────────────
+function drawScene(t){
+  bx.clearRect(0,0,W,H);
+  hitZones=[];
+  const g=V();
+
+  // ── SKY / ATMOSPHERE ──
+  const sky=bx.createLinearGradient(0,0,0,g.peakY+H*0.05);
+  if(erupting&&eruptStage>=2){
+    const ef=Math.min(1,eruptProgress*0.8);
+    sky.addColorStop(0,`rgba(${12+ef*30},${8+ef*5},${18},1)`);
+    sky.addColorStop(1,`rgba(${25+ef*50},${14+ef*10},${20},1)`);
+  } else {
+    sky.addColorStop(0,'#0a0612'); sky.addColorStop(1,'#120810');
+  }
+  bx.fillStyle=sky; bx.fillRect(0,0,W,H);
+
+  // ── GEOLOGICAL STRATA (below ground) ──
+  drawStrata(g,t);
+
+  // ── WATER TABLE ──
+  drawWaterTable(g,t);
+
+  // ── MAGMA CHAMBER ──
+  drawMagmaChamber(g,t);
+
+  // ── SILLS / DYKES ──
+  drawDykes(g,t);
+
+  // ── CONDUIT ──
+  drawConduit(g,t);
+
+  // ── VOLCANO BODY ──
+  drawVolcanoBody(g,t);
+
+  // ── LAVA FLOWS ──
+  drawLavaFlows(g,t);
+
+  // ── CRATER ──
+  drawCrater(g,t);
+
+  // ── GROUND SURFACE DETAILS ──
+  drawSurface(g,t);
+}
+
+function drawStrata(g,t){
+  const strata=[
+    {y:g.baseLine,h:H*0.06,c1:'#2a1f14',c2:'#1e160e',label:'Sedimentary'},
+    {y:g.baseLine+H*0.06,h:H*0.07,c1:'#231a10',c2:'#1a1208',label:'Limestone'},
+    {y:g.baseLine+H*0.13,h:H*0.07,c1:'#2e1e12',c2:'#241508',label:'Granite'},
+    {y:g.baseLine+H*0.20,h:H*0.06,c1:'#1a0e08',c2:'#120a04',label:'Basement'},
+  ];
+  strata.forEach(s=>{
+    const g2=bx.createLinearGradient(0,s.y,0,s.y+s.h);
+    g2.addColorStop(0,s.c1); g2.addColorStop(1,s.c2);
+    bx.fillStyle=g2; bx.fillRect(0,s.y,W,s.h);
+    // Strata lines
+    bx.beginPath(); bx.moveTo(0,s.y); bx.lineTo(W,s.y);
+    bx.strokeStyle='rgba(255,160,60,0.1)'; bx.lineWidth=1.5; bx.stroke();
+
+    // Register hit zone for layers
+    if(s===strata[0]) hitZones.push({part:'layers',x:W*0.3,y:s.y+s.h*0.5,r:W*0.12,type:'rect',x0:0,y0:s.y,x1:W,y1:s.y+s.h*4});
+  });
+  // Texture dots (mineral grain texture)
+  bx.globalAlpha=0.04;
+  for(let i=0;i<120;i++){
+    const tx=Math.sin(i*1234.5)*W*0.45+W*0.5;
+    const ty=g.baseLine+Math.sin(i*876.3)*H*0.28+H*0.14;
+    bx.beginPath(); bx.arc(tx,ty,2+Math.random()*4,0,Math.PI*2);
+    bx.fillStyle='#ffcc88'; bx.fill();
+  }
+  bx.globalAlpha=1;
+}
+
+function drawWaterTable(g,t){
+  const wtY=g.baseLine+H*0.04;
+  const wave=Math.sin(t*0.5)*3;
+  // Blue layer
+  bx.fillStyle='rgba(40,100,180,0.18)';
+  bx.fillRect(0,wtY,W,H*0.025);
+  // Animated water surface shimmer
+  bx.beginPath(); bx.moveTo(0,wtY+wave);
+  for(let x=0;x<W;x+=8){
+    const wy=wtY+Math.sin(x*0.03+t*1.2)*2.5+wave;
+    bx.lineTo(x,wy);
+  }
+  bx.lineTo(W,wtY+10); bx.lineTo(0,wtY+10); bx.closePath();
+  bx.fillStyle='rgba(60,130,220,0.22)'; bx.fill();
+  bx.strokeStyle='rgba(100,180,255,0.3)'; bx.lineWidth=1.2; bx.stroke();
+  hitZones.push({part:'water-table',x:W*0.5,y:wtY,r:W*0.3,type:'band',y0:wtY-5,y1:wtY+H*0.025+5});
+}
+
+function drawMagmaChamber(g,t){
+  const {chamberX:cx,chamberY:cy,chamberRx:crx,chamberRy:cry}=g;
+  const pulse=1+0.03*Math.sin(t*1.8)*intensity;
+  const heatPulse=erupting?0.6+0.4*Math.sin(t*4):0.5+0.2*Math.sin(t*1.2);
+
+  // Outer heat glow
+  for(let i=3;i>0;i--){
+    bx.beginPath(); bx.ellipse(cx,cy,crx*pulse*(1+i*0.18),cry*(1+i*0.18),0,0,Math.PI*2);
+    bx.fillStyle=`rgba(255,${60+i*20},0,${0.04*i*heatPulse})`;
+    bx.fill();
+  }
+  // Chamber body
+  bx.beginPath(); bx.ellipse(cx,cy,crx*pulse,cry,0,0,Math.PI*2);
+  const mg=bx.createRadialGradient(cx-crx*0.3,cy-cry*0.3,cry*0.05,cx,cy,crx*pulse);
+  mg.addColorStop(0,'rgba(255,220,80,0.98)');
+  mg.addColorStop(0.25,'rgba(255,140,20,0.95)');
+  mg.addColorStop(0.55,'rgba(220,60,0,0.9)');
+  mg.addColorStop(0.8,'rgba(160,30,0,0.85)');
+  mg.addColorStop(1,'rgba(80,10,0,0.7)');
+  bx.fillStyle=mg;
+  bx.shadowBlur=erupting?60:35; bx.shadowColor='rgba(255,100,0,0.5)';
+  bx.fill(); bx.shadowBlur=0;
+
+  // Crystalline mush texture (dark spots)
+  bx.globalAlpha=0.18;
+  for(let i=0;i<30;i++){
+    const ax=cx+(Math.cos(i*173)*0.7)*crx*pulse;
+    const ay=cy+(Math.sin(i*247)*0.6)*cry;
+    bx.beginPath(); bx.ellipse(ax,ay,8+Math.sin(i)*5,4+Math.cos(i)*3,i*0.3,0,Math.PI*2);
+    bx.fillStyle='#220800'; bx.fill();
+  }
+  bx.globalAlpha=1;
+
+  // Convection bubbles inside chamber
+  if(showMagma){
+    for(let i=0;i<12;i++){
+      const bub_t=(t*0.4+i*0.8)%1;
+      const bx2=cx+(Math.cos(i*0.8)*0.5)*crx*pulse;
+      const by=cy+cry*(0.4-bub_t*0.8);
+      if(by>cy-cry&&by<cy+cry*0.5){
+        bx.beginPath(); bx.arc(bx2,by,3+Math.sin(i)*2,0,Math.PI*2);
+        bx.fillStyle=`rgba(255,240,100,${0.5*bub_t})`;
+        bx.shadowBlur=6; bx.shadowColor='#ffcc44'; bx.fill(); bx.shadowBlur=0;
+      }
+    }
+  }
+
+  hitZones.push({part:'magma-chamber',x:cx,y:cy,rx:crx*pulse*1.1,ry:cry*1.1,type:'ellipse'});
+}
+
+function drawDykes(g,t){
+  const {chamberX:cx,chamberY:cy,chamberRx:crx,chamberRy:cry}=g;
+  const dykes=[
+    {sx:cx-crx*0.7,sy:cy-cry,ex:cx-W*0.22,ey:g.baseLine+H*0.05,w:12},
+    {sx:cx+crx*0.6,sy:cy-cry*0.5,ex:cx+W*0.2,ey:g.baseLine+H*0.03,w:10},
+    {sx:cx-crx*0.3,sy:cy-cry*0.2,ex:cx-W*0.1,ey:g.baseLine+H*0.01,w:8},
+  ];
+  const flowT=(t*0.8)%1;
+  dykes.forEach((d,i)=>{
+    // Dyke body
+    bx.beginPath(); bx.moveTo(d.sx,d.sy); bx.lineTo(d.ex,d.ey);
+    bx.strokeStyle=`rgba(220,80,0,${0.4+0.15*Math.sin(t+i)})`;
+    bx.lineWidth=d.w*(0.85+0.15*Math.sin(t*0.7+i));
+    bx.lineCap='round'; bx.shadowBlur=8; bx.shadowColor='rgba(255,80,0,0.3)';
+    bx.stroke(); bx.shadowBlur=0;
+    // Flow particle on dyke
+    if(showMagma){
+      const fx=d.sx+(d.ex-d.sx)*flowT;
+      const fy=d.sy+(d.ey-d.sy)*flowT;
+      bx.beginPath(); bx.arc(fx,fy,4,0,Math.PI*2);
+      bx.fillStyle=`rgba(255,220,80,${0.7*(1-flowT)})`;
+      bx.shadowBlur=8; bx.shadowColor='#ffcc44'; bx.fill(); bx.shadowBlur=0;
+    }
+    hitZones.push({part:'sill',x:(d.sx+d.ex)/2,y:(d.sy+d.ey)/2,r:30});
+  });
+  // Horizontal sills
+  const sills=[
+    {x:cx-crx*1.2,y:cy-H*0.07,len:W*0.28,w:7},
+    {x:cx-crx*0.8,y:cy-H*0.13,len:W*0.2,w:5},
+  ];
+  sills.forEach((s,i)=>{
+    bx.beginPath(); bx.moveTo(s.x,s.y); bx.lineTo(s.x+s.len,s.y);
+    bx.strokeStyle=`rgba(200,70,0,${0.35+0.1*Math.sin(t*0.5+i)})`;
+    bx.lineWidth=s.w; bx.shadowBlur=6; bx.shadowColor='rgba(255,60,0,0.25)';
+    bx.stroke(); bx.shadowBlur=0;
+    hitZones.push({part:'sill',x:s.x+s.len*0.5,y:s.y,r:35});
+  });
+}
+
+function drawConduit(g,t){
+  const {peakX,peakY,chamberX:cx,chamberY:cy,chamberRy:cry}=g;
+  const conduitW=28+eruptProgress*30;
+  // Conduit walls
+  const lcx=peakX-conduitW/2, rcx=peakX+conduitW/2;
+  bx.beginPath();
+  bx.moveTo(lcx,peakY+18); bx.lineTo(cx-conduitW/2,cy-cry*0.5);
+  bx.lineTo(cx+conduitW/2,cy-cry*0.5); bx.lineTo(rcx,peakY+18);
+  bx.closePath();
+  const cg=bx.createLinearGradient(peakX-conduitW,0,peakX+conduitW,0);
+  cg.addColorStop(0,'rgba(30,15,5,0.9)');
+  cg.addColorStop(0.35,'rgba(100,40,0,0.85)');
+  cg.addColorStop(0.65,'rgba(100,40,0,0.85)');
+  cg.addColorStop(1,'rgba(30,15,5,0.9)');
+  bx.fillStyle=cg; bx.fill();
+
+  // Magma flowing up conduit
+  if(showMagma||erupting){
+    const numDrops=erupting?20:8;
+    for(let i=0;i<numDrops;i++){
+      const progress=((t*0.6*(1+eruptProgress)+i/numDrops))%1;
+      const fy=cy-cry*0.4+(peakY+20-(cy-cry*0.4))*(progress);
+      const fx=peakX+(Math.sin(progress*8+i)*3);
+      const alpha=erupting?0.9:0.5+0.3*Math.sin(t+i);
+      bx.beginPath(); bx.arc(fx,fy,3.5+eruptProgress*4,0,Math.PI*2);
+      bx.fillStyle=`rgba(255,${150+progress*80},${progress*40},${alpha*(1-progress*0.3)})`;
+      bx.shadowBlur=10*(1+eruptProgress);bx.shadowColor='rgba(255,120,0,0.6)'; bx.fill();
+      bx.shadowBlur=0;
+    }
+  }
+  // Glow inside conduit
+  const cGlow=bx.createLinearGradient(peakX,peakY,peakX,cy);
+  cGlow.addColorStop(0,`rgba(255,100,0,${0.08+eruptProgress*0.25})`);
+  cGlow.addColorStop(1,`rgba(255,200,0,${0.12+eruptProgress*0.2})`);
+  bx.fillStyle=cGlow;
+  bx.beginPath();
+  bx.moveTo(lcx,peakY+18); bx.lineTo(cx-conduitW/2,cy-cry*0.5);
+  bx.lineTo(cx+conduitW/2,cy-cry*0.5); bx.lineTo(rcx,peakY+18);
+  bx.closePath(); bx.fill();
+
+  hitZones.push({part:'conduit',x:peakX,y:(peakY+cy)/2,r:60,type:'band',
+    x0:lcx-10,y0:peakY,x1:rcx+10,y1:cy});
+}
+
+function drawVolcanoBody(g,t){
+  const {peakX,peakY,slopeL,slopeR,baseLine}=g;
+
+  // Snow cap
+  const snowPts=[peakX-28,peakY+35, peakX-18,peakY+5, peakX,peakY, peakX+18,peakY+5, peakX+28,peakY+35];
+
+  // Main volcano cone — back slope (drawn first)
+  bx.beginPath();
+  bx.moveTo(slopeL,baseLine);
+  bx.quadraticCurveTo(peakX-W*0.22,baseLine-H*0.1,peakX,peakY);
+  bx.quadraticCurveTo(peakX+W*0.22,baseLine-H*0.1,slopeR,baseLine);
+  bx.closePath();
+  const vg=bx.createLinearGradient(peakX,peakY,peakX,baseLine);
+  vg.addColorStop(0,'#c8c0b0');
+  vg.addColorStop(0.15,'#9a8070');
+  vg.addColorStop(0.4,'#6a4a30');
+  vg.addColorStop(0.7,'#4a3020');
+  vg.addColorStop(1,'#2a1a10');
+  bx.fillStyle=vg; bx.fill();
+
+  // Rock texture strokes
+  bx.globalAlpha=0.12;
+  for(let i=0;i<20;i++){
+    const lx=peakX+(Math.cos(i*0.6)*W*0.1*(i/20));
+    const ly=peakY+H*0.08*(i/20);
+    const lx2=peakX+(Math.cos(i*0.6)*W*0.32*(i/20));
+    const ly2=peakY+H*0.45*(i/20);
+    bx.beginPath(); bx.moveTo(lx,ly); bx.lineTo(lx2,ly2);
+    bx.strokeStyle='#111'; bx.lineWidth=2+i*0.3; bx.stroke();
+  }
+  bx.globalAlpha=1;
+
+  // Snow cap
+  bx.beginPath();
+  bx.moveTo(peakX-32,peakY+40);
+  bx.quadraticCurveTo(peakX-18,peakY-2,peakX,peakY-4);
+  bx.quadraticCurveTo(peakX+18,peakY-2,peakX+32,peakY+40);
+  bx.fillStyle='rgba(230,240,255,0.88)'; bx.fill();
+
+  // Shading – left shadow face
+  bx.beginPath();
+  bx.moveTo(slopeL,baseLine);
+  bx.quadraticCurveTo(peakX-W*0.22,baseLine-H*0.1,peakX-15,peakY+8);
+  bx.lineTo(peakX,peakY);
+  bx.lineTo(peakX-W*0.05,baseLine-H*0.05);
+  bx.closePath();
+  bx.fillStyle='rgba(0,0,0,0.22)'; bx.fill();
+}
+
+function drawCrater(g,t){
+  const {peakX,peakY}=g;
+  const cr=30+eruptProgress*20;
+  const crH=14+eruptProgress*8;
+
+  // Crater rim
+  bx.beginPath();
+  bx.ellipse(peakX,peakY+crH,cr,crH*0.45,0,0,Math.PI*2);
+  bx.strokeStyle='rgba(80,50,30,0.9)'; bx.lineWidth=5;
+  bx.fillStyle='rgba(30,15,5,0.8)'; bx.fill(); bx.stroke();
+
+  // Glowing interior
+  const lavaGlow=eruptProgress>0.3;
+  if(lavaGlow){
+    bx.beginPath(); bx.ellipse(peakX,peakY+crH,cr*0.75,crH*0.3,0,0,Math.PI*2);
+    const ig=bx.createRadialGradient(peakX,peakY+crH,2,peakX,peakY+crH,cr*0.75);
+    ig.addColorStop(0,'rgba(255,220,80,0.9)');
+    ig.addColorStop(0.5,'rgba(255,100,0,0.8)');
+    ig.addColorStop(1,'rgba(200,30,0,0.5)');
+    bx.fillStyle=ig; bx.shadowBlur=20; bx.shadowColor='rgba(255,100,0,0.6)'; bx.fill(); bx.shadowBlur=0;
+  }
+
+  hitZones.push({part:'crater',x:peakX,y:peakY+crH,r:cr*1.5,type:'ellipse',rx:cr*1.5,ry:crH*1.8});
+}
+
+function drawLavaFlows(g,t){
+  if(lavaFlows.length===0) return;
+  lavaFlows.forEach((flow,fi)=>{
+    flow.progress=Math.min(1,flow.progress+0.003*intensity);
+    const endX=flow.dir<0?g.slopeL+(g.peakX-g.slopeL)*(1-flow.progress):
+               g.slopeR-(g.slopeR-g.peakX)*(1-flow.progress);
+    const endY=g.peakY+H*0.06+(g.baseLine-g.peakY-H*0.06)*flow.progress;
+
+    bx.beginPath(); bx.moveTo(g.peakX+flow.dir*20,g.peakY+30);
+    bx.quadraticCurveTo(
+      g.peakX+flow.dir*W*0.08,g.peakY+H*0.12,
+      endX,endY
+    );
+    const lg=bx.createLinearGradient(g.peakX,g.peakY,endX,endY);
+    lg.addColorStop(0,'rgba(255,220,60,0.95)');
+    lg.addColorStop(0.4,'rgba(255,100,0,0.88)');
+    lg.addColorStop(0.75,'rgba(180,40,0,0.75)');
+    lg.addColorStop(1,'rgba(80,15,0,0.5)');
+    bx.strokeStyle=lg; bx.lineWidth=8+flow.progress*12;
+    bx.shadowBlur=15; bx.shadowColor='rgba(255,80,0,0.4)';
+    bx.lineCap='round'; bx.stroke(); bx.shadowBlur=0;
+
+    if(Math.abs(endX-g.peakX)>80) hitZones.push({part:'lava',x:endX,y:endY,r:40});
+  });
+  lavaFlows=lavaFlows.filter(f=>f.progress<1);
+}
+
+function drawSurface(g,t){
+  // Ground plane
+  const sg=bx.createLinearGradient(0,g.baseLine-5,0,g.baseLine+H*0.04);
+  sg.addColorStop(0,'#3a2a18'); sg.addColorStop(0.4,'#2a1c10'); sg.addColorStop(1,'#1a0e08');
+  bx.fillStyle=sg; bx.fillRect(0,g.baseLine-2,W,H*0.05);
+
+  // Far mountains silhouette
+  bx.fillStyle='rgba(20,12,8,0.6)';
+  [[0.05,0.22],[0.88,0.18],[0.82,0.28],[0.16,0.30]].forEach(([xf,hf])=>{
+    bx.beginPath(); bx.moveTo(W*xf-W*0.08,g.baseLine);
+    bx.lineTo(W*xf,g.baseLine-H*hf);
+    bx.lineTo(W*xf+W*0.08,g.baseLine); bx.fill();
+  });
+
+  // Trees silhouette near base
+  for(let i=0;i<22;i++){
+    const tx=W*0.08+i*(W*0.84/21);
+    const ty=g.baseLine;
+    const th=H*0.04+Math.sin(i*1.7)*H*0.015;
+    if(Math.abs(tx-W*0.5)<W*0.18) continue; // skip over volcano
+    bx.fillStyle='rgba(15,30,10,0.85)';
+    bx.beginPath();
+    bx.moveTo(tx,ty);
+    bx.lineTo(tx-8,ty-th*0.4); bx.lineTo(tx-5,ty-th*0.4);
+    bx.lineTo(tx-7,ty-th*0.7); bx.lineTo(tx-3,ty-th*0.7);
+    bx.lineTo(tx,ty-th); bx.lineTo(tx+3,ty-th*0.7);
+    bx.lineTo(tx+7,ty-th*0.7); bx.lineTo(tx+5,ty-th*0.4);
+    bx.lineTo(tx+8,ty-th*0.4); bx.fill();
+  }
+}
+
+// ── PARTICLE SYSTEMS ───────────────────────────────────────────────
+function updateParticles(t){
+  px.clearRect(0,0,W,H);
+  const g=V();
+
+  // Magma particles (lava fountain)
+  if(erupting&&eruptStage>=2){
+    for(let i=0;i<Math.round(6*intensity);i++){
+      const ang=-Math.PI/2+(Math.random()-0.5)*0.7;
+      const spd=(3+Math.random()*8)*intensity;
+      magmaParticles.push({
+        x:g.peakX+(Math.random()-0.5)*20,
+        y:g.peakY+10,
+        vx:Math.cos(ang)*spd+(Math.random()-0.5)*2,
+        vy:Math.sin(ang)*spd,
+        ay:0.18, r:2+Math.random()*6,
+        life:1, decay:0.012+Math.random()*0.015,
+        col:[255,Math.floor(80+Math.random()*140),0],
+        type:'lava'
+      });
+    }
+
+    // Ash particles
+    for(let i=0;i<Math.round(8*intensity);i++){
+      const ang=-Math.PI/2+(Math.random()-0.5)*0.5;
+      const spd=(2+Math.random()*5)*intensity;
+      ashParticles.push({
+        x:g.peakX+(Math.random()-0.5)*30,
+        y:g.peakY,
+        vx:Math.cos(ang)*spd+(Math.random()-0.5)*3,
+        vy:Math.sin(ang)*spd,
+        ay:-0.02, // slight upward drift
+        vxD:0.995, r:2+Math.random()*8,
+        life:1, decay:0.005+Math.random()*0.008,
+        col:[160+Math.floor(Math.random()*60),140+Math.floor(Math.random()*40),120+Math.floor(Math.random()*30)],
+      });
+    }
+
+    // Pyroclastic flows (at high eruption)
+    if(eruptStage>=3&&Math.random()<0.06*intensity){
+      const dir=Math.random()<0.5?-1:1;
+      pyroclasticFlows.push({
+        x:g.peakX+dir*20, y:g.peakY+30,
+        vx:dir*(2+Math.random()*4)*intensity, vy:1.5,
+        life:1, decay:0.004,
+        w:30+Math.random()*25,
+        col:[200+Math.floor(Math.random()*40),130+Math.floor(Math.random()*40),60+Math.floor(Math.random()*40)],
+      });
+      hitZones.push({part:'pyroclastic',x:g.peakX,y:g.peakY+H*0.2,r:80});
+    }
+  }
+
+  // Draw and update magma particles
+  magmaParticles=magmaParticles.filter(p=>p.life>0.02);
+  magmaParticles.forEach(p=>{
+    p.x+=p.vx; p.y+=p.vy; p.vy+=p.ay; p.life-=p.decay;
+    const [r,g2,b]=p.col;
+    px.globalAlpha=p.life;
+    px.fillStyle=`rgb(${r},${g2},${b})`;
+    px.shadowBlur=12*p.life; px.shadowColor=`rgb(${r},${g2},0)`;
+    px.beginPath(); px.arc(p.x,p.y,p.r*p.life*0.7+p.r*0.3,0,Math.PI*2); px.fill();
+    px.shadowBlur=0;
+  });
+
+  // Draw ash cloud
+  ashParticles=ashParticles.filter(p=>p.life>0.01&&p.y>0);
+  ashParticles.forEach(p=>{
+    p.x+=p.vx; p.y+=p.vy; p.vy+=p.ay;
+    p.vx*=p.vxD; p.life-=p.decay;
+    const [r,g2,b]=p.col;
+    px.globalAlpha=p.life*0.55;
+    px.fillStyle=`rgb(${r},${g2},${b})`;
+    px.beginPath(); px.arc(p.x,p.y,p.r*(0.5+p.life*0.5),0,Math.PI*2); px.fill();
+  });
+
+  // Draw pyroclastic flows
+  pyroclasticFlows=pyroclasticFlows.filter(p=>p.life>0.01);
+  pyroclasticFlows.forEach(p=>{
+    p.x+=p.vx; p.y+=p.vy; p.life-=p.decay;
+    const [r,g2,b]=p.col;
+    px.globalAlpha=p.life*0.7;
+    px.beginPath(); px.arc(p.x,p.y,p.w*p.life*0.6+8,0,Math.PI*2);
+    const bg=px.createRadialGradient(p.x,p.y,0,p.x,p.y,p.w);
+    bg.addColorStop(0,`rgba(${r},${g2},${b},0.9)`);
+    bg.addColorStop(1,`rgba(${r},${Math.floor(g2*0.6)},0,0)`);
+    px.fillStyle=bg; px.fill();
+    hitZones.push({part:'pyroclastic',x:p.x,y:p.y,r:p.w});
+  });
+
+  // Ash column label zone
+  if(erupting&&eruptStage>=2){
+    hitZones.push({part:'ash-cloud',x:V().peakX,y:V().peakY-H*0.15,r:W*0.12});
+  }
+
+  px.globalAlpha=1; px.shadowBlur=0;
+}
+
+// ── SEISMOGRAPH ────────────────────────────────────────────────────
+function updateSeismic(t){
+  if(!showSeismic) return;
+  document.getElementById('seismic').classList.toggle('show',true);
+  // Shift data left
+  seismicData.copyWithin(0,1);
+  let val=0;
+  if(erupting) val=(Math.random()-0.5)*12*intensity*eruptProgress;
+  else val=(Math.random()-0.5)*1.5;
+  seismicData[279]=val;
+  // Draw
+  sx.clearRect(0,0,280,18);
+  sx.beginPath(); sx.moveTo(0,9);
+  for(let i=0;i<280;i++){
+    sx.lineTo(i,9+seismicData[i]);
+  }
+  const lineColor=erupting?`rgba(255,180,60,0.8)`:`rgba(100,160,255,0.5)`;
+  sx.strokeStyle=lineColor; sx.lineWidth=1.2;
+  sx.shadowBlur=erupting?5:2; sx.shadowColor=lineColor; sx.stroke(); sx.shadowBlur=0;
+}
+
+// ── ERUPTION SEQUENCE ─────────────────────────────────────────────
+function triggerEruption(){
+  if(erupting) return;
+  erupting=true; eruptStage=1; eruptProgress=0;
+  document.getElementById('h-stage').textContent='BUILDING';
+
+  // Stage progression
+  setTimeout(()=>{eruptStage=2;document.getElementById('h-stage').textContent='ERUPTING';
+    flashEffect();
+    lavaFlows.push({dir:-1,progress:0},{dir:1,progress:0});
+  },800);
+  setTimeout(()=>{eruptStage=3;document.getElementById('h-stage').textContent='CLIMAX';
+    flashEffect();
+  },3000);
+  setTimeout(()=>{eruptStage=4;document.getElementById('h-stage').textContent='WANING';},7000);
+  setTimeout(()=>{
+    erupting=false;eruptStage=0;eruptProgress=0;pressure=0.15;
+    document.getElementById('h-stage').textContent='DORMANT';
+    document.getElementById('h-pres').textContent='Normal';
+    document.getElementById('h-pres').style.color='var(--ember)';
+    magmaParticles=[];
+  },12000);
+}
+function flashEffect(){
+  const f=document.getElementById('flash');
+  f.classList.add('pop');
+  setTimeout(()=>f.classList.remove('pop'),200);
+}
+
+// ── SELECTION ─────────────────────────────────────────────────────
+function selectPart(part){
+  activePart=part;
+  const d=partData[part]; if(!d) return;
+  const col=d.color;
+  document.querySelectorAll('.leg').forEach(l=>{
+    l.classList.toggle('active',l.dataset.part===part);
+    l.classList.toggle('dimmed',l.dataset.part!==part);
+  });
+  document.getElementById('pc').textContent=d.chip;
+  document.getElementById('pc').style.color=col;
+  document.getElementById('pc').style.borderColor=col+'55';
+  document.getElementById('pn').textContent=d.name;
+  document.getElementById('pn').style.color=col;
+  document.getElementById('pn').style.textShadow=`0 0 20px ${col}`;
+  document.getElementById('ps2').textContent=d.sub;
+  document.getElementById('pr').style.color=col;
+  document.getElementById('pd').textContent=d.desc;
+  document.getElementById('pst').innerHTML=d.stats.map(s=>
+    `<div class="sbox"><div class="sval" style="color:${col};text-shadow:0 0 8px ${col}">${s.v}</div><div class="skey">${s.k}</div></div>`
+  ).join('');
+  document.getElementById('pf').textContent='⚠ '+d.fact;
+  document.getElementById('info-panel').classList.add('show');
+}
+function clearSel(){
+  activePart=null;
+  document.querySelectorAll('.leg').forEach(l=>l.classList.remove('active','dimmed'));
+  document.getElementById('info-panel').classList.remove('show');
+}
+document.getElementById('cx').addEventListener('click',clearSel);
+document.querySelectorAll('.leg').forEach(l=>{
+  l.addEventListener('click',()=>{
+    if(activePart===l.dataset.part){clearSel();return;}
+    selectPart(l.dataset.part);
+  });
+});
+
+// Canvas click
+const tip=document.getElementById('tip');
+bc.addEventListener('click',e=>{
+  const mx=e.offsetX,my=e.offsetY;
+  let best=null,bestD=Infinity;
+  hitZones.forEach(hz=>{
+    const dx=mx-hz.x,dy=my-hz.y;
+    let d=Math.sqrt(dx*dx+dy*dy);
+    if(hz.type==='ellipse'){
+      const a=hz.rx||hz.r,b2=hz.ry||hz.r;
+      d=Math.sqrt((dx/a)**2+(dy/b2)**2)*Math.min(a,b2);
+    }
+    if(d<(hz.r||50)&&d<bestD){bestD=d;best=hz;}
+  });
+  if(best){if(activePart===best.part){clearSel();return;}selectPart(best.part);}
+  else clearSel();
+});
+bc.addEventListener('mousemove',e=>{
+  const mx=e.offsetX,my=e.offsetY;
+  let found=null;
+  hitZones.forEach(hz=>{
+    const dx=mx-hz.x,dy=my-hz.y;
+    if(dx*dx+dy*dy<(hz.r||50)**2) found=hz;
+  });
+  if(found&&partData[found.part]){
+    tip.textContent=partData[found.part].name;
+    tip.style.color=partData[found.part].color;
+    tip.style.left=(e.clientX+14)+'px'; tip.style.top=(e.clientY-8)+'px';
+    tip.classList.add('show'); bc.style.cursor='pointer';
+  } else {tip.classList.remove('show'); bc.style.cursor='crosshair';}
+});
+bc.addEventListener('mouseleave',()=>tip.classList.remove('show'));
+
+// ── CONTROLS ─────────────────────────────────────────────────────
+document.getElementById('b-erupt').addEventListener('click',()=>triggerEruption());
+document.getElementById('b-magma').addEventListener('click',function(){
+  showMagma=!showMagma;this.classList.toggle('on',showMagma);
+  this.textContent=showMagma?'Magma Flow':'Magma Off';
+});
+document.getElementById('b-quake').addEventListener('click',function(){
+  showSeismic=!showSeismic;this.classList.toggle('on',showSeismic);
+  this.textContent=showSeismic?'Seismic':'Seismic Off';
+  document.getElementById('seismic').classList.toggle('show',showSeismic);
+});
+document.getElementById('sl').addEventListener('input',function(){
+  intensity=parseFloat(this.value);
+  document.getElementById('sv').textContent=intensity.toFixed(1)+'×';
+});
+
+// ── MAIN LOOP ─────────────────────────────────────────────────────
+let last=0;
+function loop(ts){
+  requestAnimationFrame(loop);
+  time=ts*0.001;
+
+  // Pressure build
+  if(erupting){
+    eruptProgress=Math.min(1,eruptProgress+(eruptStage===4?-0.004:0.005)*intensity);
+    pressure=0.15+eruptProgress*0.85;
+  } else {
+    pressure=Math.max(0.15,pressure-0.001);
+  }
+  const pct=Math.round(pressure*100);
+  document.getElementById('gauge-fill').style.height=pct+'%';
+  document.getElementById('gauge-val').textContent=(pressure*8).toFixed(1)+'×';
+  document.getElementById('h-pres').textContent=pressure>0.7?'CRITICAL':pressure>0.4?'High':'Normal';
+  document.getElementById('h-pres').style.color=pressure>0.7?'#ff2200':pressure>0.4?'#ff8800':'var(--ember)';
+  document.getElementById('h-temp').textContent=Math.round(1200+eruptProgress*300).toLocaleString()+' °C';
+
+  drawScene(time);
+  updateParticles(time);
+  updateSeismic(time);
+  last=time;
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
